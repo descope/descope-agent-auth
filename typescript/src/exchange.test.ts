@@ -1,12 +1,18 @@
 import nock from 'nock';
 import { AgentAuthClient } from './client';
 import { AgentAuthError, ConnectUrlFailed, PolicyDenied, TokenExchangeFailed } from './errors';
-import { ClientCredentialsProvider, ManagementKeyProvider } from './providers';
+import {
+  AccessTokenProvider,
+  CibaProvider,
+  ClientCredentialsProvider,
+  ManagementKeyProvider,
+} from './providers';
 import { MemoryTokenStore } from './store';
 import { BASE_URL, makeClient, PROJECT_ID, tokenObj } from './testutils';
 
 // Agent client_credentials is served by the inbound-apps server.
 const TOKEN_PATH = '/oauth2/v1/apps/token';
+const CIBA_PATH = '/oauth2/v1/apps/bc-authorize';
 const USER_LATEST = '/v1/mgmt/outbound/app/user/token/latest';
 const USER_SCOPED = '/v1/mgmt/outbound/app/user/token';
 const TENANT_LATEST = '/v1/mgmt/outbound/app/tenant/token/latest';
@@ -350,6 +356,51 @@ describe('ConnectionsClient.getToken', () => {
       tenantId: 't1',
     });
     expect(tok.accessToken).toBe('tenant-2');
+  });
+
+  it('does not share cached tokens between AccessTokenProvider clients on one store', async () => {
+    // The documented per-user setup: one AccessTokenProvider per user, one store. No
+    // stable identity, so the entry is keyed by a digest of the credential.
+    nock(BASE_URL)
+      .post(USER_LATEST)
+      .reply(200, { token: tokenObj({ accessToken: 'token-for-alice' }) });
+    nock(BASE_URL)
+      .post(USER_LATEST)
+      .reply(200, { token: tokenObj({ accessToken: 'token-for-bob' }) });
+    const store = new MemoryTokenStore();
+    const alice = makeClient(new AccessTokenProvider({ accessToken: 'alice_jwt' }), { store });
+    const bob = makeClient(new AccessTokenProvider({ accessToken: 'bob_jwt' }), { store });
+    const get = (c: AgentAuthClient) =>
+      c.connections.getToken({ connection: 'github', identifier: 'u@x.com' });
+    expect((await get(alice)).accessToken).toBe('token-for-alice');
+    expect((await get(bob)).accessToken).toBe('token-for-bob');
+    expect((await get(alice)).accessToken).toBe('token-for-alice'); // served from cache
+    expect(nock.pendingMocks()).toHaveLength(0);
+  });
+
+  it('does not share cached tokens between CIBA users on one store', async () => {
+    // CIBA has a stable identity (login_hint), so the entry is keyed by it.
+    const ciba = (loginHint: string, token: string, accessToken: string): AgentAuthClient => {
+      nock(BASE_URL)
+        .post(CIBA_PATH)
+        .reply(200, { auth_req_id: `areq-${loginHint}`, interval: 0, expires_in: 60 });
+      nock(BASE_URL).post(TOKEN_PATH).reply(200, { access_token: token, expires_in: 3600 });
+      nock(BASE_URL)
+        .post(USER_LATEST)
+        .reply(200, { token: tokenObj({ accessToken }) });
+      return makeClient(new CibaProvider({ clientId: 'cid', clientSecret: 's', loginHint }), {
+        store,
+      });
+    };
+    const store = new MemoryTokenStore();
+    const alice = ciba('alice@x.com', 'alice_ciba_at', 'token-for-alice');
+    const bob = ciba('bob@x.com', 'bob_ciba_at', 'token-for-bob');
+    const get = (c: AgentAuthClient) =>
+      c.connections.getToken({ connection: 'github', identifier: 'u@x.com' });
+    expect((await get(alice)).accessToken).toBe('token-for-alice');
+    expect((await get(bob)).accessToken).toBe('token-for-bob');
+    expect((await get(alice)).accessToken).toBe('token-for-alice'); // served from cache
+    expect(nock.pendingMocks()).toHaveLength(0);
   });
 });
 

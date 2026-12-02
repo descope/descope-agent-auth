@@ -21,7 +21,6 @@ A Management Key cannot mint Resource tokens.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -34,6 +33,7 @@ from .._endpoints import (
     OAUTH2_APPS_TOKEN,
     TOKEN_TYPE_ACCESS_TOKEN,
 )
+from .._hashing import digest
 from .._http import HttpClient
 from ..errors import (
     AgentAuthError,
@@ -43,10 +43,6 @@ from ..errors import (
 )
 from ..store.base import TokenStore
 from ..types import ApprovalRequest, Credential, Mode, VaultToken
-
-
-def _digest(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _cache_key(
@@ -206,16 +202,16 @@ class ResourcesClient:
         as_self = not act_as_user_token and self._acts_as_client
         subject_token: str | None = act_as_user_token or None
         if act_as_user_token:
-            subject = _digest(act_as_user_token)
+            subject = digest(act_as_user_token)
         elif as_self:
             subject = "self"
         else:
             identity = self._get_identity_key() if self._get_identity_key else None
             if identity:
-                subject = "id:" + _digest(identity)
+                subject = "id:" + digest(identity)
             else:
                 subject_token = await self._own_subject_token()
-                subject = _digest(subject_token)
+                subject = digest(subject_token)
 
         cache_key = _cache_key(
             resource,

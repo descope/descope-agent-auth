@@ -304,6 +304,61 @@ class TestConnectionsExchange(common.AgentAuthTest):
         self.assertEqual(tok.access_token, "tenant-via-agent-2")
 
     @patch("httpx.AsyncClient.request", new_callable=AsyncMock)
+    def test_cache_not_shared_between_access_token_clients_on_one_store(self, mock_request):
+        # The documented per-user setup: one AccessTokenProvider per user, one store.
+        # No stable identity, so the entry is keyed by a digest of the credential.
+        mock_request.side_effect = [
+            make_response({"token": token_obj(accessToken="token-for-alice")}),
+            make_response({"token": token_obj(accessToken="token-for-bob")}),
+        ]
+        store = MemoryTokenStore()
+        alice = self.make_client(AccessTokenProvider(access_token="alice_jwt"), store=store)
+        bob = self.make_client(AccessTokenProvider(access_token="bob_jwt"), store=store)
+
+        a = alice.connections.get_token(connection="github", identifier="u@x.com")
+        b = bob.connections.get_token(connection="github", identifier="u@x.com")
+        again = alice.connections.get_token(connection="github", identifier="u@x.com")
+
+        self.assertEqual(a.access_token, "token-for-alice")
+        self.assertEqual(b.access_token, "token-for-bob")
+        self.assertEqual(again.access_token, "token-for-alice")
+        self.assertEqual(mock_request.call_count, 2)  # alice's second call is cached
+
+    @patch("httpx.AsyncClient.request", new_callable=AsyncMock)
+    def test_cache_not_shared_between_ciba_users_on_one_store(self, mock_request):
+        # CIBA has a stable identity (login_hint), so the entry is keyed by it.
+        def ciba(token):
+            return [
+                make_response({"auth_req_id": "areq", "interval": 0, "expires_in": 60}),
+                make_response({"access_token": token, "expires_in": 3600}),
+            ]
+
+        mock_request.side_effect = [
+            *ciba("alice_ciba_at"),
+            make_response({"token": token_obj(accessToken="token-for-alice")}),
+            *ciba("bob_ciba_at"),
+            make_response({"token": token_obj(accessToken="token-for-bob")}),
+        ]
+        store = MemoryTokenStore()
+        alice = self.make_client(
+            CibaProvider(client_id="cid", client_secret="s", login_hint="alice@x.com"),
+            store=store,
+        )
+        bob = self.make_client(
+            CibaProvider(client_id="cid", client_secret="s", login_hint="bob@x.com"),
+            store=store,
+        )
+
+        a = alice.connections.get_token(connection="github", identifier="u@x.com")
+        b = bob.connections.get_token(connection="github", identifier="u@x.com")
+        again = alice.connections.get_token(connection="github", identifier="u@x.com")
+
+        self.assertEqual(a.access_token, "token-for-alice")
+        self.assertEqual(b.access_token, "token-for-bob")
+        self.assertEqual(again.access_token, "token-for-alice")
+        self.assertEqual(mock_request.call_count, 6)  # alice's second call is cached
+
+    @patch("httpx.AsyncClient.request", new_callable=AsyncMock)
     def test_tenant_token_latest(self, mock_request):
         mock_request.side_effect = [make_response(CRED), make_response({"token": token_obj()})]
         client = self._agent_client()  # autonomous agent: tenant tokens need no user

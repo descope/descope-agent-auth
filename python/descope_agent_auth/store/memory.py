@@ -37,6 +37,11 @@ class MemoryTokenStore(TokenStore):
     def set(self, key: str, value: str, *, ttl_seconds: float | None = None) -> None:
         expires_at = time.time() + ttl_seconds if ttl_seconds is not None else None
         with self._lock:
+            # Sweep expired entries so keys that are never read again (e.g. ones bound
+            # to a rotated caller token) don't accumulate for the life of the process.
+            for k, entry in builtins.list(self._data.items()):
+                if entry.is_expired():
+                    del self._data[k]
             self._data[key] = _Entry(value=value, expires_at=expires_at)
 
     def delete(self, key: str) -> None:

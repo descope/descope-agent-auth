@@ -39,4 +39,16 @@ describe('MemoryTokenStore', () => {
     expect(store.list()).toEqual(['live']);
     spy.mockRestore();
   });
+
+  it('sweeps expired keys on set()', () => {
+    const store = new MemoryTokenStore();
+    const now = Date.now();
+    const spy = vi.spyOn(Date, 'now');
+    spy.mockReturnValue(now);
+    store.set('dead', 'y', 5);
+    spy.mockReturnValue(now + 6_000);
+    store.set('live', 'x');
+    expect((store as unknown as { data: Map<string, unknown> }).data.has('dead')).toBe(false);
+    spy.mockRestore();
+  });
 });

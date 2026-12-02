@@ -8,7 +8,6 @@ the result -- including the headline 404 -> ConnectionAuthorizationRequired path
 
 from __future__ import annotations
 
-import hashlib
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -17,6 +16,7 @@ from typing import Any
 
 from .._async import maybe_await
 from .._endpoints import OUTBOUND_CONNECT
+from .._hashing import digest
 from .._http import HttpClient
 from ..errors import (
     AgentAuthError,
@@ -27,10 +27,6 @@ from ..errors import (
 )
 from ..store.base import TokenStore
 from ..types import ApprovalRequest, Credential, VaultToken
-
-
-def _digest(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _parse_expiry(value: Any) -> float | None:
@@ -124,19 +120,19 @@ class VaultBackend:
         token lands in the key.
         """
         if act_as_user_token:
-            principal = "user:" + _digest(act_as_user_token)
+            principal = "user:" + digest(act_as_user_token)
         else:
             client_id = None
             if self._acts_as_client and self._get_client_auth is not None:
                 client_id = (self._get_client_auth() or {}).get("client_id")
             identity = self._get_identity_key() if self._get_identity_key else None
             if client_id:
-                principal = "client:" + _digest(client_id)
+                principal = "client:" + digest(client_id)
             elif identity:
-                principal = "id:" + _digest(identity)
+                principal = "id:" + digest(identity)
             else:
-                principal = "cred:" + _digest((await self._get_credential()).token)
-        return f"{cache_key}:project:{_digest(self._project_id)}:{principal}"
+                principal = "cred:" + digest((await self._get_credential()).token)
+        return f"{cache_key}:project:{digest(self._project_id)}:{principal}"
 
     async def _cache_get(self, cache_key: str) -> VaultToken | None:
         raw = await maybe_await(self._store.get(cache_key))
