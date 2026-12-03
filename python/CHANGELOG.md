@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/descope/descope-agent-auth/compare/descope-agent-auth-v0.2.0...descope-agent-auth-v0.2.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **connections:** scope the Connection token cache to the project and caller ([#56](https://github.com/descope/descope-agent-auth/issues/56)) ([2fae00b](https://github.com/descope/descope-agent-auth/commit/2fae00be7e221f3992e70bbac5abd42cfc0721a4))
+
 ## [0.2.0](https://github.com/descope/descope-agent-auth/compare/descope-agent-auth-v0.1.1...descope-agent-auth-v0.2.0) (2026-11-25)
 
 
