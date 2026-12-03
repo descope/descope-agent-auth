@@ -21,7 +21,13 @@ export class MemoryTokenStore implements TokenStore {
   }
 
   set(key: string, value: string, ttlSeconds?: number): void {
-    const expiresAt = ttlSeconds !== undefined ? Date.now() + ttlSeconds * 1000 : undefined;
+    const now = Date.now();
+    // Sweep expired entries so keys that are never read again (e.g. ones bound to a
+    // rotated caller token) don't accumulate for the life of the process.
+    this.data.forEach((entry, k) => {
+      if (entry.expiresAt !== undefined && now >= entry.expiresAt) this.data.delete(k);
+    });
+    const expiresAt = ttlSeconds !== undefined ? now + ttlSeconds * 1000 : undefined;
     this.data.set(key, { value, expiresAt });
   }
 

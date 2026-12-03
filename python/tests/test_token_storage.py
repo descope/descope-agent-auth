@@ -141,3 +141,14 @@ class TestRefreshFromStore(common.AgentAuthTest):
         stored = json.loads(store.get(key))
         self.assertEqual(stored["token"], "new")
         self.assertEqual(stored["refresh_token"], "r2")  # rotation persisted
+
+
+class TestMemoryTokenStoreSweep(common.AgentAuthTest):
+    def test_set_sweeps_expired_entries(self):
+        store = MemoryTokenStore()
+        with patch("descope_agent_auth.store.memory.time.time", return_value=1000.0):
+            store.set("dead", "y", ttl_seconds=5)
+        with patch("descope_agent_auth.store.memory.time.time", return_value=1006.0):
+            store.set("live", "x")
+        self.assertNotIn("dead", store._data)
+        self.assertIn("live", store._data)
