@@ -48,7 +48,7 @@
     "outbound-apps"
   ],
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.10",
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "^5.1.2",
     "nock": "^14.0.0",
